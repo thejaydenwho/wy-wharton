@@ -1,10 +1,13 @@
 """Season coordinator and stateful season operations."""
 
+import random
 from pathlib import Path
 
 from FootballSimulator.analytics.home_field import calculate_home_field_advantage
 from FootballSimulator.analytics.metrics import update_team_metrics
+from FootballSimulator.importers.player_generator import generate_roster
 from FootballSimulator.models.game import Game
+from FootballSimulator.models.player import PlayerStats
 from FootballSimulator.models.standings import Standings
 from FootballSimulator.models.team import Team
 from FootballSimulator.ratings.elo_rating import EloRatingEngine
@@ -12,6 +15,7 @@ from FootballSimulator.ratings.ensemble_rating import EnsembleRatingEngine
 from FootballSimulator.ratings.simple_rating import SimpleRatingEngine
 from FootballSimulator.ratings.sos_rating import SOSRatingEngine
 from FootballSimulator.simulation.game_simulator import GameSimulator
+from FootballSimulator.simulation.player_game_simulator import PlayerGameSimulator
 
 
 class Season:
@@ -24,6 +28,8 @@ class Season:
         game_simulator: GameSimulator | None = None,
         elo_engine: EloRatingEngine | None = None,
         default_home_field_advantage: float = 2.5,
+        players_enabled: bool = False,
+        player_seed: int | None = None,
     ) -> None:
         self.teams = teams or []
         self.schedule = schedule or []
@@ -32,6 +38,15 @@ class Season:
         self.game_simulator = game_simulator or GameSimulator()
         self.elo_engine = elo_engine or EloRatingEngine()
         self.default_home_field_advantage = default_home_field_advantage
+        self.players_enabled = players_enabled
+        self.player_seed = player_seed
+        self.player_game_simulator = (
+            PlayerGameSimulator(player_seed) if players_enabled else None
+        )
+        if players_enabled:
+            rng = random.Random(player_seed)
+            for team in self.teams:
+                team.roster = generate_roster(team, rng)
         self._rebuild_team_records()
         if self.games:
             self.current_week = max(game.week for game in self.games)
@@ -46,6 +61,10 @@ class Season:
         self.games = []
         self.current_week = 0
         self.elo_engine = EloRatingEngine()
+        if self.players_enabled:
+            rng = random.Random(self.player_seed)
+            for team in self.teams:
+                team.roster = generate_roster(team, rng)
 
     def set_schedule(self, schedule: list[Game]) -> None:
         """Replace schedule and reset played-game history."""
@@ -62,6 +81,8 @@ class Season:
         self.current_week = 0
         for team in self.teams:
             self._reset_team_record(team)
+            for player in team.roster:
+                player.season_stats = PlayerStats()
 
     def _reset_team_record(self, team: Team) -> None:
         team.wins = team.losses = team.ties = 0
@@ -108,17 +129,22 @@ class Season:
             raise ValueError("This game has already been played.")
         if game not in self.schedule:
             raise ValueError("Game is not part of this season's schedule.")
+        self._simulate_game(game)
+        self._record_result(game)
+        self.games.append(game)
+        self.update_ratings()
+        self._advance_completed_week()
+        return game
+
+    def _simulate_game(self, game: Game) -> None:
         self.game_simulator.simulate_game(
             game,
             calculate_home_field_advantage(
                 self.games, self.default_home_field_advantage
             ),
         )
-        self._record_result(game)
-        self.games.append(game)
-        self.update_ratings()
-        self._advance_completed_week()
-        return game
+        if self.player_game_simulator is not None:
+            self.player_game_simulator.simulate(game)
 
     def _advance_completed_week(self) -> None:
         remaining_weeks = [game.week for game in self.schedule if not game.played]
@@ -140,6 +166,8 @@ class Season:
         )
         for game in [item for item in unplayed if item.week == week]:
             self.game_simulator.simulate_game(game, home_field_adjustment)
+            if self.player_game_simulator is not None:
+                self.player_game_simulator.simulate(game)
             self._record_result(game)
             self.games.append(game)
             played.append(game)
@@ -196,4 +224,8 @@ class Season:
         exporter.export_standings(self.generate_standings(), paths["standings"])
         exporter.export_ratings(self.teams, paths["ratings"])
         exporter.export_game_logs(self.schedule, paths["games"])
+        if self.players_enabled:
+            paths.update(
+                exporter.export_player_results(self.teams, self.schedule, destination)
+            )
         return paths

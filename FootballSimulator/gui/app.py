@@ -34,6 +34,7 @@ class FootballSimulatorApp:
             ("Generate Schedule", self.generate_schedule),
             ("Simulate Week", self.simulate_week),
             ("Simulate Season", self.simulate_season),
+            ("Export CSVs", self.export_results),
         )
         for label, command in actions:
             ttk.Button(toolbar, text=label, command=command).pack(side=tk.LEFT, padx=3)
@@ -128,6 +129,16 @@ class FootballSimulatorApp:
             self.refresh_tables()
         except ValueError as error:
             messagebox.showerror("Simulation failed", str(error))
+
+    def export_results(self) -> None:
+        directory = filedialog.askdirectory(title="Export season results")
+        if not directory:
+            return
+        try:
+            paths = self.season.export_results(directory)
+            self.status.set(f"Exported {len(paths)} CSV files to {directory}")
+        except OSError as error:
+            messagebox.showerror("Export failed", str(error))
 
     def simulate_season(self) -> None:
         try:

@@ -18,6 +18,11 @@ def main() -> None:
     parser.add_argument("--teams", type=int, default=None, help="number of generated teams")
     parser.add_argument("--seed", type=int, default=None, help="random seed for reproducibility")
     parser.add_argument("--output", default="output", help="directory for exported CSV files")
+    parser.add_argument(
+        "--players",
+        action="store_true",
+        help="enable 32-player rosters, play-by-play, and player statistics",
+    )
     arguments = parser.parse_args()
 
     config_path = Path(__file__).parent / "data" / "config.json"
@@ -42,6 +47,8 @@ def main() -> None:
         simulator,
         elo_engine,
         float(config.get("home_field_advantage", 2.5)),
+        players_enabled=arguments.players,
+        player_seed=arguments.seed + 1 if arguments.seed is not None else None,
     )
     if arguments.simulate:
         CSVExporter.clear_results(arguments.output)

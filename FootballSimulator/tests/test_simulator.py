@@ -125,6 +125,93 @@ class FootballSimulatorTests(unittest.TestCase):
 
             self.assertTrue(all(path.read_text(encoding="utf-8").strip() for path in output_paths))
 
+    def test_player_mode_generates_rosters_plays_stats_and_csv_exports(self) -> None:
+        teams = generate_teams(2, seed=7)
+        game = Game(1, teams[0], teams[1])
+        season = Season(
+            teams,
+            [game],
+            GameSimulator(seed=2),
+            players_enabled=True,
+            player_seed=5,
+        )
+        self.assertEqual([len(team.roster) for team in teams], [32, 32])
+
+        season.play_game(game)
+
+        self.assertEqual(len(game.player_stats), 64)
+        self.assertGreater(len(game.plays), 0)
+        self.assertEqual(
+            sum(
+                play.points
+                for play in game.plays
+                if play.offense_team_id == teams[0].team_id
+            ),
+            game.home_score,
+        )
+        self.assertEqual(
+            sum(
+                play.points
+                for play in game.plays
+                if play.offense_team_id == teams[1].team_id
+            ),
+            game.away_score,
+        )
+        self.assertTrue(any(line.stats.passing_attempts for line in game.player_stats))
+        self.assertTrue(any(line.stats.rushing_yards for line in game.player_stats))
+        for line in game.player_stats:
+            self.assertEqual(line.player.season_stats, line.stats)
+
+        with tempfile.TemporaryDirectory() as directory:
+            paths = season.export_results(directory)
+            self.assertTrue(
+                {"players", "player_stats", "plays"}.issubset(paths)
+            )
+            with paths["players"].open(encoding="utf-8") as file:
+                self.assertEqual(len(list(csv.DictReader(file))), 64)
+            with paths["player_stats"].open(encoding="utf-8") as file:
+                self.assertEqual(len(list(csv.DictReader(file))), 64)
+            with paths["plays"].open(encoding="utf-8") as file:
+                self.assertEqual(len(list(csv.DictReader(file))), len(game.plays))
+
+    def test_player_mode_is_disabled_by_default(self) -> None:
+        teams = generate_teams(2, seed=7)
+        game = Game(1, teams[0], teams[1])
+        season = Season(teams, [game], GameSimulator(seed=2))
+
+        season.play_week()
+
+        self.assertTrue(all(not team.roster for team in teams))
+        self.assertFalse(game.player_stats)
+        self.assertFalse(game.plays)
+
+    def test_players_cli_switch_exports_player_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "football-simulator",
+                        "--simulate",
+                        "--teams",
+                        "2",
+                        "--seed",
+                        "7",
+                        "--output",
+                        directory,
+                        "--players",
+                    ],
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                app_main.main()
+
+            for name in ("players.csv", "player_game_stats.csv", "plays.csv"):
+                self.assertTrue((Path(directory) / name).is_file())
+            with (Path(directory) / "players.csv").open(encoding="utf-8") as file:
+                self.assertEqual(len(list(csv.DictReader(file))), 64)
+
 
 if __name__ == "__main__":
     unittest.main()

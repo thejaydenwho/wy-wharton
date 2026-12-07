@@ -1,10 +1,12 @@
 """CSV exports for standings, ratings, and game history."""
 
 import csv
-from pathlib import Path
 from collections.abc import Iterable
+from dataclasses import fields
+from pathlib import Path
 
 from FootballSimulator.models.game import Game
+from FootballSimulator.models.player import PlayerStats
 from FootballSimulator.models.standings import Standings
 from FootballSimulator.models.team import Team
 
@@ -17,7 +19,14 @@ class CSVExporter:
         """Clear prior season result files before starting a new simulation."""
         destination = Path(directory)
         destination.mkdir(parents=True, exist_ok=True)
-        for name in ("games.csv", "ratings.csv", "standings.csv"):
+        for name in (
+            "games.csv",
+            "ratings.csv",
+            "standings.csv",
+            "players.csv",
+            "player_game_stats.csv",
+            "plays.csv",
+        ):
             (destination / name).write_text("", encoding="utf-8")
 
     @staticmethod
@@ -93,3 +102,100 @@ class CSVExporter:
             for game in games
         ]
         self._write(path, fields, rows)
+
+    def export_player_results(
+        self,
+        teams: Iterable[Team],
+        games: Iterable[Game],
+        directory: str | Path,
+    ) -> dict[str, Path]:
+        """Export rosters, per-game player stats, and play-by-play."""
+        destination = Path(directory)
+        players = [player for team in teams for player in team.roster]
+        game_list = list(games)
+        stat_fields = [stat.name for stat in fields(PlayerStats)]
+        paths = {
+            "players": destination / "players.csv",
+            "player_stats": destination / "player_game_stats.csv",
+            "plays": destination / "plays.csv",
+        }
+        player_fields = [
+            "player_id", "name", "team_id", "position", "overall_rating",
+            "passing_rating", "rushing_rating", "receiving_rating",
+            "defense_rating", "durability_rating", *stat_fields,
+        ]
+        self._write(
+            paths["players"],
+            player_fields,
+            (
+                {
+                    "player_id": player.player_id,
+                    "name": player.name,
+                    "team_id": player.team_id,
+                    "position": player.position,
+                    "overall_rating": player.overall_rating,
+                    "passing_rating": player.passing_rating,
+                    "rushing_rating": player.rushing_rating,
+                    "receiving_rating": player.receiving_rating,
+                    "defense_rating": player.defense_rating,
+                    "durability_rating": player.durability_rating,
+                    **{
+                        stat: getattr(player.season_stats, stat)
+                        for stat in stat_fields
+                    },
+                }
+                for player in players
+            ),
+        )
+        self._write(
+            paths["player_stats"],
+            [
+                "week",
+                "home_team",
+                "away_team",
+                "player_id",
+                "name",
+                "team_id",
+                "position",
+                *stat_fields,
+            ],
+            (
+                {
+                    "week": game.week,
+                    "home_team": game.home_team.team_id,
+                    "away_team": game.away_team.team_id,
+                    "player_id": line.player.player_id,
+                    "name": line.player.name,
+                    "team_id": line.player.team_id,
+                    "position": line.player.position,
+                    **{
+                        stat: getattr(line.stats, stat)
+                        for stat in stat_fields
+                    },
+                }
+                for game in game_list
+                for line in game.player_stats
+            ),
+        )
+        self._write(
+            paths["plays"],
+            [
+                "week", "play_number", "drive", "offense_team_id", "defense_team_id",
+                "play_type", "passer_id", "receiver_id", "defender_id", "yards",
+                "completed", "points", "result", "injured_player_id",
+            ],
+            (
+                {
+                    name: getattr(play, name)
+                    for name in (
+                        "week", "play_number", "drive", "offense_team_id",
+                        "defense_team_id", "play_type", "passer_id", "receiver_id",
+                        "defender_id", "yards", "completed", "points", "result",
+                        "injured_player_id",
+                    )
+                }
+                for game in game_list
+                for play in game.plays
+            ),
+        )
+        return paths

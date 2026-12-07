@@ -1,7 +1,8 @@
 """Game data model."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from .player import PlayerGameStats, PlayByPlay
 from .team import Team
 
 
@@ -15,6 +16,8 @@ class Game:
     home_score: int | None = None
     away_score: int | None = None
     played: bool = False
+    player_stats: list[PlayerGameStats] = field(default_factory=list)
+    plays: list[PlayByPlay] = field(default_factory=list)
 
     def winner(self) -> Team | None:
         """Return the winning team, or ``None`` for an unplayed game or tie."""

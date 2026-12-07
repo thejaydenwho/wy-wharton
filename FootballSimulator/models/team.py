@@ -1,6 +1,8 @@
 """Team data model."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from FootballSimulator.models.player import Player
 
 
 @dataclass
@@ -24,6 +26,7 @@ class Team:
     home_losses: int = 0
     away_wins: int = 0
     away_losses: int = 0
+    roster: list[Player] = field(default_factory=list)
 
     @property
     def win_percentage(self) -> float:
