@@ -1,10 +1,16 @@
 """Focused tests for core season, rating, and import/export behavior."""
 
 import csv
+import contextlib
+import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from tkinter import TclError
 
+from FootballSimulator import main as app_main
 from FootballSimulator.analytics.home_field import calculate_home_field_advantage
 from FootballSimulator.importers.csv_importer import CSVImporter
 from FootballSimulator.importers.random_generator import generate_random_schedule, generate_teams
@@ -71,6 +77,53 @@ class FootballSimulatorTests(unittest.TestCase):
         home, away = Team("H", "Home"), Team("A", "Away")
         games = [Game(1, home, away, 24, 20, True), Game(2, home, away)]
         self.assertEqual(calculate_home_field_advantage(games), 4.0)
+
+    def test_headless_gui_error_explains_cli_alternative(self) -> None:
+        stderr = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["football-simulator", "--teams", "2"]),
+            patch(
+                "FootballSimulator.gui.app.launch_app",
+                side_effect=TclError("no display name and no $DISPLAY environment variable"),
+            ),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as error,
+        ):
+            app_main.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn("no graphical display is available", stderr.getvalue())
+        self.assertIn("--simulate", stderr.getvalue())
+
+    def test_cli_simulation_clears_previous_exports_before_playing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output_paths = [
+                Path(directory) / f"{name}.csv"
+                for name in ("games", "ratings", "standings")
+            ]
+            for path in output_paths:
+                path.write_text("stale data\n", encoding="utf-8")
+
+            simulate_game = GameSimulator.simulate_game
+
+            def check_files_are_cleared(
+                simulator: GameSimulator,
+                game: Game,
+                home_field_adjustment: float = 2.5,
+            ) -> Game:
+                self.assertTrue(all(path.read_text(encoding="utf-8") == "" for path in output_paths))
+                return simulate_game(simulator, game, home_field_adjustment)
+
+            with (
+                patch.object(
+                    sys,
+                    "argv",
+                    ["football-simulator", "--simulate", "--teams", "2", "--output", directory],
+                ),
+                patch.object(GameSimulator, "simulate_game", check_files_are_cleared),
+            ):
+                app_main.main()
+
+            self.assertTrue(all(path.read_text(encoding="utf-8").strip() for path in output_paths))
 
 
 if __name__ == "__main__":

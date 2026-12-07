@@ -17,6 +17,9 @@ Simulate a reproducible season and export standings, ratings, and game logs:
 python -m FootballSimulator.main --simulate --teams 32 --seed 7 --output output
 ```
 
+The previous `games.csv`, `ratings.csv`, and `standings.csv` in the output
+directory are cleared before each full-season simulation.
+
 Run the focused test suite:
 
 ```bash

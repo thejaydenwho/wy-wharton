@@ -3,7 +3,9 @@
 import argparse
 import json
 from pathlib import Path
+from tkinter import TclError
 
+from FootballSimulator.exports.csv_exporter import CSVExporter
 from FootballSimulator.importers.random_generator import generate_random_schedule, generate_teams
 from FootballSimulator.models.season import Season
 from FootballSimulator.ratings.elo_rating import EloRatingEngine
@@ -42,6 +44,7 @@ def main() -> None:
         float(config.get("home_field_advantage", 2.5)),
     )
     if arguments.simulate:
+        CSVExporter.clear_results(arguments.output)
         season.play_full_season()
         paths = season.export_results(arguments.output)
         print(f"Season complete: {len(season.games)} games played.")
@@ -51,7 +54,24 @@ def main() -> None:
 
     from FootballSimulator.gui.app import launch_app
 
-    launch_app(season)
+    try:
+        launch_app(season)
+    except TclError as error:
+        display_error = str(error).casefold()
+        if not any(
+            message in display_error
+            for message in (
+                "no display name",
+                "couldn't connect to display",
+                "cannot connect to display",
+            )
+        ):
+            raise
+        parser.error(
+            "Cannot open the desktop GUI because no graphical display is available. "
+            "Run this command in a desktop session or with X forwarding, or use "
+            "`--simulate` to run a season and export CSV results without a GUI."
+        )
 
 
 if __name__ == "__main__":

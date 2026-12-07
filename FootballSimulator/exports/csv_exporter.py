@@ -13,6 +13,14 @@ class CSVExporter:
     """Write application results in portable CSV formats."""
 
     @staticmethod
+    def clear_results(directory: str | Path) -> None:
+        """Clear prior season result files before starting a new simulation."""
+        destination = Path(directory)
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in ("games.csv", "ratings.csv", "standings.csv"):
+            (destination / name).write_text("", encoding="utf-8")
+
+    @staticmethod
     def _write(path: str | Path, headers: list[str], rows: Iterable[dict[str, object]]) -> None:
         destination = Path(path)
         destination.parent.mkdir(parents=True, exist_ok=True)
