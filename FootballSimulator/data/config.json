@@ -1,0 +1,8 @@
+{
+  "team_count": 32,
+  "initial_elo": 1500,
+  "elo_k_factor": 20,
+  "home_field_advantage": 2.5,
+  "baseline_points": 21.5,
+  "score_standard_deviation": 7.0
+}
